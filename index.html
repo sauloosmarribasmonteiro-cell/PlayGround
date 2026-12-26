@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Defensor Espacial</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0a0a12;
+      color: #fff;
+      font-family: sans-serif;
+      overflow: hidden;
+      touch-action: none;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    canvas {
+      background: radial-gradient(circle at center, #141829 0%, #07080f 100%);
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #ui {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      right: 15px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 18px;
+      font-weight: bold;
+      pointer-events: none;
+      text-shadow: 0 2px 8px #000;
+      z-index: 2;
+    }
+    #tela-fim {
+      position: absolute;
+      background: rgba(10, 10, 18, 0.92);
+      padding: 30px;
+      border-radius: 12px;
+      border: 2px solid #00f0ff;
+      text-align: center;
+      display: none;
+      z-index: 3;
+    }
+    button {
+      margin-top: 15px;
+      padding: 12px 24px;
+      font-size: 16px;
+      font-weight: bold;
+      background: #00f0ff;
+      color: #07080f;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <span>Pontos: <span id="pontos">0</span></span>
+    <span>Vidas: <span id="vidas">3</span></span>
+  </div>
+  <div id="tela-fim">
+    <h2>Fim de Jogo!</h2>
+    <p style="margin-top:10px;">Pontuação final: <strong id="pontos-finais">0</strong></p>
+    <button onclick="reiniciar()">Jogar Novamente</button>
+  </div>
+  <canvas id="jogo"></canvas>
+
+  <script>
+    const canvas = document.getElementById('jogo');
+    const ctx = canvas.getContext('2d');
+    const elPontos = document.getElementById('pontos');
+    const elVidas = document.getElementById('vidas');
+    const telaFim = document.getElementById('tela-fim');
+    const elPontosFinais = document.getElementById('pontos-finais');
+
+    function ajustarTela() {
+      const oldWidth = canvas.width || window.innerWidth;
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      jogador.x = jogador.x ? jogador.x * (canvas.width / oldWidth) : canvas.width / 2;
+      jogador.y = canvas.height - 90;
+    }
+
+    window.addEventListener('resize', ajustarTela);
+
+    let pontos = 0;
+    let vidas = 3;
+    let ativo = true;
+    let frame = 0;
+
+    const jogador = { x: 0, y: 0, largura: 36, altura: 40, cor: '#00f0ff' };
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    jogador.x = canvas.width / 2;
+    jogador.y = canvas.height - 90;
+
+    let tiros = [];
+    let inimigos = [];
+    let particulas = [];
+    let estrelas = [];
+
+    for (let i = 0; i < 100; i++) {
+      estrelas.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 1.5 + 0.3,
+        velocidade: Math.random() * 0.7 + 0.2
+      });
+    }
+
+    function moverJogador(clientX) {
+      if (!ativo) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      jogador.x = Math.max(jogador.largura / 2, Math.min(canvas.width - jogador.largura / 2, x));
+    }
+
+    canvas.addEventListener('touchmove', (e) => moverJogador(e.touches[0].clientX), { passive: true });
+    canvas.addEventListener('touchstart', (e) => moverJogador(e.touches[0].clientX), { passive: true });
+    canvas.addEventListener('mousemove', (e) => { if (e.buttons === 1) moverJogador(e.clientX); });
+
+    window.addEventListener('keydown', (e) => {
+      if (!ativo) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a') jogador.x -= 24;
+      if (e.key === 'ArrowRight' || e.key === 'd') jogador.x += 24;
+      jogador.x = Math.max(jogador.largura / 2, Math.min(canvas.width - jogador.largura / 2, jogador.x));
+    });
+
+    function criarExplosao(x, y, cor) {
+      for (let i = 0; i < 14; i++) {
+        particulas.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 7,
+          vy: (Math.random() - 0.5) * 7,
+          vida: 25 + Math.random() * 15,
+          cor
+        });
+      }
+    }
+
+    function reiniciar() {
+      pontos = 0;
+      vidas = 3;
+      tiros = [];
+      inimigos = [];
+      particulas = [];
+      frame = 0;
+      jogador.x = canvas.width / 2;
+      ativo = true;
+      elPontos.textContent = pontos;
+      elVidas.textContent = vidas;
+      telaFim.style.display = 'none';
+      requestAnimationFrame(loop);
+    }
+
+    function atualizar() {
+      frame++;
+
+      for (const estrela of estrelas) {
+        estrela.y += estrela.velocidade;
+        if (estrela.y > canvas.height) {
+          estrela.y = 0;
+          estrela.x = Math.random() * canvas.width;
+        }
+      }
+
+      if (frame % 14 === 0) {
+        tiros.push({ x: jogador.x, y: jogador.y - 22, r: 4, vel: 9 });
+      }
+
+      const intervaloInimigo = Math.max(22, 55 - Math.floor(pontos / 100));
+      if (frame % intervaloInimigo === 0) {
+        const raio = 14 + Math.random() * 10;
+        inimigos.push({
+          x: raio + Math.random() * (canvas.width - raio * 2),
+          y: -30,
+          raio,
+          vel: 2 + Math.random() * 2 + pontos / 500,
+          cor: Math.random() > 0.65 ? '#ff4da6' : '#ffb627'
+        });
+      }
+
+      for (let i = tiros.length - 1; i >= 0; i--) {
+        tiros[i].y -= tiros[i].vel;
+        if (tiros[i].y < -10) tiros.splice(i, 1);
+      }
+
+      for (let i = inimigos.length - 1; i >= 0; i--) {
+        const inimigo = inimigos[i];
+        inimigo.y += inimigo.vel;
+
+        if (inimigo.y + inimigo.raio >= jogador.y - 18 &&
+            inimigo.y - inimigo.raio <= jogador.y + 20 &&
+            Math.abs(inimigo.x - jogador.x) < inimigo.raio + 20) {
+          criarExplosao(inimigo.x, inimigo.y, inimigo.cor);
+          criarExplosao(jogador.x, jogador.y, jogador.cor);
+          inimigos.splice(i, 1);
+          vidas--;
+          elVidas.textContent = vidas;
+          if (vidas <= 0) finalizarJogo();
+        } else if (inimigo.y - inimigo.raio > canvas.height) {
+          inimigos.splice(i, 1);
+          vidas--;
+          elVidas.textContent = vidas;
+          if (vidas <= 0) finalizarJogo();
+        }
+      }
+
+      for (let i = tiros.length - 1; i >= 0; i--) {
+        for (let j = inimigos.length - 1; j >= 0; j--) {
+          const dx = tiros[i].x - inimigos[j].x;
+          const dy = tiros[i].y - inimigos[j].y;
+          const distancia = Math.sqrt(dx * dx + dy * dy);
+          if (distancia < tiros[i].r + inimigos[j].raio) {
+            criarExplosao(inimigos[j].x, inimigos[j].y, inimigos[j].cor);
+            tiros.splice(i, 1);
+            inimigos.splice(j, 1);
+            pontos += 10;
+            elPontos.textContent = pontos;
+            break;
+          }
+        }
+      }
+
+      for (let i = particulas.length - 1; i >= 0; i--) {
+        const p = particulas[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.98;
+        p.vy *= 0.98;
+        p.vida--;
+        if (p.vida <= 0) particulas.splice(i, 1);
+      }
+    }
+
+    function finalizarJogo() {
+      ativo = false;
+      elPontosFinais.textContent = pontos;
+      telaFim.style.display = 'block';
+    }
+
+    function desenharJogador() {
+      ctx.save();
+      ctx.translate(jogador.x, jogador.y);
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = jogador.cor;
+      ctx.fillStyle = jogador.cor;
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(18, 18);
+      ctx.lineTo(7, 12);
+      ctx.lineTo(0, 20);
+      ctx.lineTo(-7, 12);
+      ctx.lineTo(-18, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.lineTo(5, 8);
+      ctx.lineTo(-5, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function desenhar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (const estrela of estrelas) {
+        ctx.beginPath();
+        ctx.arc(estrela.x, estrela.y, estrela.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const tiro of tiros) {
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = '#00f0ff';
+        ctx.fillStyle = '#bfffff';
+        ctx.beginPath();
+        ctx.arc(tiro.x, tiro.y, tiro.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const inimigo of inimigos) {
+        ctx.save();
+        ctx.translate(inimigo.x, inimigo.y);
+        ctx.rotate(frame * 0.025);
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = inimigo.cor;
+        ctx.fillStyle = inimigo.cor;
+        ctx.beginPath();
+        const lados = 6;
+        for (let i = 0; i < lados; i++) {
+          const angulo = (Math.PI * 2 * i) / lados;
+          const r = i % 2 === 0 ? inimigo.raio : inimigo.raio * 0.72;
+          const x = Math.cos(angulo) * r;
+          const y = Math.sin(angulo) * r;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (const p of particulas) {
+        ctx.globalAlpha = Math.min(1, p.vida / 20);
+        ctx.fillStyle = p.cor;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+
+      desenharJogador();
+    }
+
+    let loopEmExecucao = false;
+    function loop() {
+      if (loopEmExecucao) return;
+      loopEmExecucao = true;
+      function ciclo() {
+        if (ativo) atualizar();
+        desenhar();
+        if (ativo) requestAnimationFrame(ciclo);
+        else loopEmExecucao = false;
+      }
+      ciclo();
+    }
+
+    loop();
+  </script>
+</body>
+</html>
