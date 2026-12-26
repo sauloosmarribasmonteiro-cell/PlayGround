@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Guerra Galáctica 2065</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}
+    body{background:#05050a;color:#fff;font-family:'Segoe UI',sans-serif;overflow:hidden;touch-action:none}
+    canvas{display:block;width:100vw;height:100vh}
+    #hud{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;font-size:15px;font-weight:800;pointer-events:none;z-index:5}
+    .status-box{background:rgba(0,20,40,.78);padding:8px 12px;border:1px solid #00f0ff;border-radius:8px;line-height:1.35}
+    #btn-loja{pointer-events:auto;background:#ffaa00;color:#000;border:none;padding:9px 14px;font-weight:bold;border-radius:8px;cursor:pointer;box-shadow:0 0 12px #ffaa00}
+    #barra-boss-container{position:absolute;top:62px;left:50%;transform:translateX(-50%);width:80%;max-width:400px;display:none;text-align:center;z-index:5}
+    #barra-boss-bg{width:100%;height:14px;background:#330000;border:1px solid #ff0044;border-radius:7px;overflow:hidden}
+    #barra-boss-vida{width:100%;height:100%;background:#ff0044;transition:width .1s}
+    .modal{position:absolute;inset:0;background:rgba(5,5,15,.92);display:none;flex-direction:column;justify-content:center;align-items:center;z-index:10;padding:20px;text-align:center}
+    .modal h1{font-size:32px;margin-bottom:15px;color:#00f0ff;text-shadow:0 0 10px #00f0ff}
+    .item-loja{background:#111827;border:1px solid #00f0ff;border-radius:10px;padding:12px;margin:8px 0;width:100%;max-width:340px;display:flex;justify-content:space-between;align-items:center;text-align:left}
+    .btn-acao{background:#00f0ff;color:#000;border:none;padding:10px 18px;font-weight:bold;border-radius:8px;cursor:pointer;font-size:15px}
+    .btn-acao:disabled{background:#555;color:#888}
+    .btn-fechar{background:#ff2a5f;color:#fff;margin-top:20px;padding:12px 30px}
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="status-box"><div>VIDA: <span id="vida">100</span>%</div><div>MOEDAS: $<span id="moedas">0</span></div></div>
+    <div class="status-box" style="margin-right:62px"><div>PONTOS: <span id="pontos">0</span></div><div>NÍVEL: <span id="nivel">1</span></div></div>
+    <button id="btn-loja" onclick="abrirLoja()" style="position:absolute;right:0">LOJA</button>
+  </div>
+  <div id="barra-boss-container"><div style="font-size:12px;color:#ff0044;font-weight:bold;margin-bottom:3px">CHEFÃO DETECTADO</div><div id="barra-boss-bg"><div id="barra-boss-vida"></div></div></div>
+  <div id="modal-loja" class="modal">
+    <h1>LOJA DE MELHORIAS</h1><p style="margin-bottom:15px">Suas Moedas: $<span id="moedas-loja">0</span></p>
+    <div class="item-loja"><div><strong>Arma Nível <span id="lvl-arma">1</span></strong><br><small>Mais tiros simultâneos</small></div><button class="btn-acao" id="btn-up-arma" onclick="comprarUpgrade('arma')">$50</button></div>
+    <div class="item-loja"><div><strong>Cadência Nível <span id="lvl-cadencia">1</span></strong><br><small>Atira mais rápido</small></div><button class="btn-acao" id="btn-up-cadencia" onclick="comprarUpgrade('cadencia')">$40</button></div>
+    <div class="item-loja"><div><strong>Reparar Nave</strong><br><small>Recupera +50 de Vida</small></div><button class="btn-acao" id="btn-up-vida" onclick="comprarUpgrade('vida')">$30</button></div>
+    <button class="btn-acao btn-fechar" onclick="fecharLoja()">VOLTAR AO JOGO</button>
+  </div>
+  <div id="modal-fim" class="modal"><h1 style="color:#ff2a5f">NAVE DESTRUÍDA</h1><p style="font-size:20px;margin-bottom:20px">Pontuação Final: <span id="pontos-finais">0</span></p><button class="btn-acao" onclick="reiniciarJogo()">JOGAR NOVAMENTE</button></div>
+  <canvas id="canvas"></canvas>
+<script>
+const canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight;canvas.width=W;canvas.height=H;
+let jogoPausado=false,gameOver=false,frame=0,pontos=0,moedas=0,nivel=1,shake=0;
+const jogador={x:W/2,y:H-100,raio:20,vida:100,maxVida:100,nivelArma:1,nivelCadencia:1,custoArma:50,custoCadencia:40};
+let tiros=[],tirosInimigos=[],inimigos=[],particulas=[],estrelas=[],boss=null,proximoBossPontos=300;
+for(let i=0;i<70;i++)estrelas.push({x:Math.random()*W,y:Math.random()*H,vel:Math.random()*2+.5,tam:Math.random()*2+.3});
+function moverJogador(x,y){if(jogoPausado||gameOver)return;jogador.x=Math.max(jogador.raio,Math.min(W-jogador.raio,x));jogador.y=Math.max(jogador.raio,Math.min(H-jogador.raio,y-35));}
+canvas.addEventListener('touchstart',e=>{e.preventEventDefault?.();moverJogador(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+canvas.addEventListener('touchmove',e=>{e.preventDefault();moverJogador(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+canvas.addEventListener('mousemove',e=>{if(e.buttons===1)moverJogador(e.clientX,e.clientY)});
+function abrirLoja(){if(gameOver)return;jogoPausado=true;atualizarUI();document.getElementById('modal-loja').style.display='flex'}
+function fecharLoja(){jogoPausado=false;document.getElementById('modal-loja').style.display='none'}
+function comprarUpgrade(tipo){
+ if(tipo==='arma'&&moedas>=jogador.custoArma&&jogador.nivelArma<5){moedas-=jogador.custoArma;jogador.nivelArma++;jogador.custoArma=Math.floor(jogador.custoArma*1.8)}
+ else if(tipo==='cadencia'&&moedas>=jogador.custoCadencia&&jogador.nivelCadencia<6){moedas-=jogador.custoCadencia;jogador.nivelCadencia++;jogador.custoCadencia=Math.floor(jogador.custoCadencia*1.6)}
+ else if(tipo==='vida'&&moedas>=30&&jogador.vida<jogador.maxVida){moedas-=30;jogador.vida=Math.min(jogador.maxVida,jogador.vida+50)}atualizarUI()
+}
+function atualizarUI(){
+ document.getElementById('vida').innerText=Math.max(0,jogador.vida);document.getElementById('moedas').innerText=moedas;document.getElementById('moedas-loja').innerText=moedas;document.getElementById('pontos').innerText=pontos;document.getElementById('nivel').innerText=nivel;
+ document.getElementById('lvl-arma').innerText=jogador.nivelArma>=5?'MÁX':jogador.nivelArma;document.getElementById('btn-up-arma').innerText=jogador.nivelArma>=5?'MÁX':'$'+jogador.custoArma;document.getElementById('btn-up-arma').disabled=moedas<jogador.custoArma||jogador.nivelArma>=5;
+ document.getElementById('lvl-cadencia').innerText=jogador.nivelCadencia>=6?'MÁX':jogador.nivelCadencia;document.getElementById('btn-up-cadencia').innerText=jogador.nivelCadencia>=6?'MÁX':'$'+jogador.custoCadencia;document.getElementById('btn-up-cadencia').disabled=moedas<jogador.custoCadencia||jogador.nivelCadencia>=6;
+ document.getElementById('btn-up-vida').disabled=moedas<30||jogador.vida>=jogador.maxVida
+}
+function criarExplosao(x,y,cor,qtd=15){for(let i=0;i<qtd;i++)particulas.push({x,y,vx:(Math.random()-0.5)*10,vy:(Math.random()-0.5)*10,raio:Math.random()*4+1,cor,alpha:1})}
+function atirarJogador(){const y=jogador.y-20,n=jogador.nivelArma;if(n===1)tiros.push({x:jogador.x,y,vx:0,vy:-14,cor:'#00f0ff'});else if(n===2){tiros.push({x:jogador.x-10,y,vx:0,vy:-14,cor:'#00f0ff'});tiros.push({x:jogador.x+10,y,vx:0,vy:-14,cor:'#00f0ff'})}else if(n===3){tiros.push({x:jogador.x,y,vx:0,vy:-15,cor:'#00ff88'});tiros.push({x:jogador.x-14,y,vx:-1.5,vy:-14,cor:'#00f0ff'});tiros.push({x:jogador.x+14,y,vx:1.5,vy:-14,cor:'#00f0ff'})}else{tiros.push({x:jogador.x-8,y,vx:0,vy:-16,cor:'#ffaa00'});tiros.push({x:jogador.x+8,y,vx:0,vy:-16,cor:'#ffaa00'});tiros.push({x:jogador.x-18,y,vx:-2.5,vy:-14,cor:'#00f0ff'});tiros.push({x:jogador.x+18,y,vx:2.5,vy:-14,cor:'#00f0ff'})}}
+function spawnInimigo(){const r=Math.random();const tipo=r<.55?'comum':r<.82?'rapido':'tanque';inimigos.push({x:30+Math.random()*(W-60),y:-40,vx:(Math.random()-.5)*(tipo==='rapido'?3:1.3),vy:tipo==='rapido'?3.5:tipo==='tanque'?1.1:1.8,tipo,raio:tipo==='tanque'?24:tipo==='rapido'?14:18,vida:tipo==='tanque'?4:tipo==='rapido'?1:2,tiro:Math.random()*100,cor:tipo==='tanque'?'#ff55aa':tipo==='rapido'?'#ffaa00':'#ff2a5f'})}
+function spawnBoss(){if(boss)return;boss={x:W/2,y:-80,raio:55,vida:500+nivel*100,maxVida:500+nivel*100,vx:2,tiro:0};document.getElementById('barra-boss-container').style.display='block'}
+function atirarInimigo(e){const dx=jogador.x-e.x,dy=jogador.y-e.y,d=Math.max(1,Math.hypot(dx,dy));tirosInimigos.push({x:e.x,y:e.y,vx:dx/d*4,vy:dy/d*4,raio:5})}
+function colisao(a,b){return Math.hypot(a.x-b.x,a.y-b.y)<(a.raio||5)+(b.raio||5)}
+function fimDeJogo(){gameOver=true;document.getElementById('pontos-finais').innerText=pontos;document.getElementById('modal-fim').style.display='flex'}
+function reiniciarJogo(){Object.assign(jogador,{x:W/2,y:H-100,vida:100,nivelArma:1,nivelCadencia:1,custoArma:50,custoCadencia:40});pontos=0;moedas=0;nivel=1;frame=0;tiros=[];tirosInimigos=[];inimigos=[];boss=null;proximoBossPontos=300;gameOver=false;jogoPausado=false;document.getElementById('barra-boss-container').style.display='none';document.getElementById('modal-fim').style.display='none';atualizarUI()}
+function atualizar(){if(jogoPausado||gameOver)return;frame++;
+ nivel=1+Math.floor(pontos/500);
+ for(const s of estrelas){s.y+=s.vel;if(s.y>H){s.y=-5;s.x=Math.random()*W}}
+ const intervalo=Math.max(6,18-jogador.nivelCadencia*1.5);if(frame%Math.floor(intervalo)===0)atirarJogador();
+ if(frame%(Math.max(35,90-nivel*5))===0&&inimigos.length<14&&(!boss||frame%180===0))spawnInimigo();
+ if(pontos>=proximoBossPontos&&!boss){spawnBoss();proximoBossPontos+=500}
+ for(let i=tiros.length-1;i>=0;i--){const t=tiros[i];t.x+=t.vx;t.y+=t.vy;if(t.y<-20||t.x<-20||t.x>W+20)tiros.splice(i,1)}
+ for(let i=inimigos.length-1;i>=0;i--){const e=inimigos[i];e.y+=e.vy;e.x+=e.vx+Math.sin((frame+e.y)/30)*.7;if(e.x<e.raio||e.x>W-e.raio)e.vx*=-1;e.tiro++;if(e.tiro>130-nivel*5&&e.y>20){atirarInimigo(e);e.tiro=0}if(e.y>H+40||colisao(e,jogador)){criarExplosao(e.x,e.y,e.cor,12);if(colisao(e,jogador))jogador.vida-=e.tipo==='tanque'?25:15;inimigos.splice(i,1);if(jogador.vida<=0)fimDeJogo()}}
+ for(let i=tirosInimigos.length-1;i>=0;i--){const t=tirosInimigos[i];t.x+=t.vx;t.y+=t.vy;if(t.y>H+20||t.x<0||t.x>W)tirosInimigos.splice(i,1);else if(colisao(t,jogador)){tirosInimigos.splice(i,1);jogador.vida-=8;shake=8;criarExplosao(t.x,t.y,'#ff0044',8);if(jogador.vida<=0)fimDeJogo()}}
+ for(let ti=tiros.length-1;ti>=0;ti--){const t=tiros[ti];for(let ei=inimigos.length-1;ei>=0;ei--){const e=inimigos[ei];if(colisao(t,e)){tiros.splice(ti,1);e.vida--;if(e.vida<=0){pontos+=e.tipo==='tanque'?40:e.tipo==='rapido'?25:20;moedas+=e.tipo==='tanque'?8:e.tipo==='rapido'?5:3;criarExplosao(e.x,e.y,e.cor,20);inimigos.splice(ei,1)}break}}}
+ if(boss){boss.y=Math.min(110,boss.y+1.5);boss.x+=boss.vx;if(boss.x<55||boss.x>W-55)boss.vx*=-1;boss.tiro++;if(boss.tiro>55){boss.tiro=0;for(let k=-2;k<=2;k++){const dx=jogador.x-boss.x,dy=jogador.y-boss.y,d=Math.max(1,Math.hypot(dx,dy));tirosInimigos.push({x:boss.x+k*12,y:boss.y+45,vx:dx/d*4+k*.55,vy:dy/d*4+k*.15,raio:7})}}for(let i=tiros.length-1;i>=0;i--){const t=tiros[i];if(colisao(t,boss)){tiros.splice(i,1);boss.vida-=1;criarExplosao(t.x,t.y,'#ff9900',3);if(boss.vida<=0){pontos+=150;moedas+=30;criarExplosao(boss.x,boss.y,'#ff0044',60);boss=null;document.getElementById('barra-boss-container').style.display='none';break}}}if(boss){document.getElementById('barra-boss-vida').style.width=(boss.vida/boss.maxVida*100)+'%';if(colisao(boss,jogador)){jogador.vida-=30;shake=12;criarExplosao(jogador.x,jogador.y,'#ff2a5f',15);if(jogador.vida<=0)fimDeJogo()}}}
+ for(let i=particulas.length-1;i>=0;i--){const p=particulas[i];p.x+=p.vx;p.y+=p.vy;p.vx*=.96;p.vy*=.96;p.alpha-=.025;if(p.alpha<=0)particulas.splice(i,1)}if(shake>0)shake--;
+ atualizarUI()
+}
+function desenharNave(x,y){ctx.save();ctx.translate(x,y);ctx.shadowBlur=18;ctx.shadowColor='#00f0ff';ctx.fillStyle='#bafaff';ctx.beginPath();ctx.moveTo(0,-25);ctx.lineTo(18,18);ctx.lineTo(5,12);ctx.lineTo(0,20);ctx.lineTo(-5,12);ctx.lineTo(-18,18);ctx.closePath();ctx.fill();ctx.fillStyle='#00f0ff';ctx.beginPath();ctx.moveTo(-7,15);ctx.lineTo(-12,30);ctx.lineTo(-2,18);ctx.fill();ctx.beginPath();ctx.moveTo(7,15);ctx.lineTo(12,30);ctx.lineTo(2,18);ctx.fill();ctx.restore()}
+function desenhar(){ctx.save();if(shake)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);ctx.fillStyle='#05050a';ctx.fillRect(-20,-20,W+40,H+40);for(const s of estrelas){ctx.fillStyle=`rgba(180,220,255,${.35+s.tam*.25})`;ctx.fillRect(s.x,s.y,s.tam,s.tam)}
+ for(const t of tiros){ctx.shadowBlur=12;ctx.shadowColor=t.cor;ctx.fillStyle=t.cor;ctx.fillRect(t.x-2,t.y-8,4,16)};ctx.shadowBlur=0;
+ for(const e of inimigos){ctx.save();ctx.translate(e.x,e.y);ctx.shadowBlur=15;ctx.shadowColor=e.cor;ctx.fillStyle=e.cor;ctx.beginPath();if(e.tipo==='tanque'){ctx.moveTo(-24,-18);ctx.lineTo(24,-18);ctx.lineTo(16,22);ctx.lineTo(0,14);ctx.lineTo(-16,22)}else if(e.tipo==='rapido'){ctx.moveTo(0,-18);ctx.lineTo(16,14);ctx.lineTo(0,8);ctx.lineTo(-16,14)}else{ctx.moveTo(-18,-12);ctx.lineTo(18,-12);ctx.lineTo(12,16);ctx.lineTo(0,9);ctx.lineTo(-12,16)}ctx.closePath();ctx.fill();ctx.fillStyle='#220020';ctx.fillRect(-5,-5,10,10);ctx.restore()}
+ if(boss){ctx.save();ctx.translate(boss.x,boss.y);ctx.shadowBlur=25;ctx.shadowColor='#ff0044';ctx.fillStyle='#7a1035';ctx.beginPath();ctx.moveTo(-55,-30);ctx.lineTo(-28,-52);ctx.lineTo(28,-52);ctx.lineTo(55,-30);ctx.lineTo(42,45);ctx.lineTo(0,28);ctx.lineTo(-42,45);ctx.closePath();ctx.fill();ctx.fillStyle='#ff0044';ctx.beginPath();ctx.arc(0,-5,18,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffcc88';ctx.beginPath();ctx.arc(0,-5,7,0,Math.PI*2);ctx.fill();ctx.restore()}
+ for(const t of tirosInimigos){ctx.shadowBlur=15;ctx.shadowColor='#ff0044';ctx.fillStyle='#ff5577';ctx.beginPath();ctx.arc(t.x,t.y,t.raio,0,Math.PI*2);ctx.fill()}ctx.shadowBlur=0;
+ if(!gameOver)desenharNave(jogador.x,jogador.y);
+ for(const p of particulas){ctx.globalAlpha=p.alpha;ctx.fillStyle=p.cor;ctx.beginPath();ctx.arc(p.x,p.y,p.raio,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;ctx.restore()
+}
+function loop(){atualizar();desenhar();requestAnimationFrame(loop)}
+window.addEventListener('resize',()=>{W=innerWidth;H=innerHeight;canvas.width=W;canvas.height=H;jogador.x=Math.min(jogador.x,W-jogador.raio);jogador.y=Math.min(jogador.y,H-jogador.raio)});
+atualizarUI();loop();
+</script>
+</body>
+</html>
